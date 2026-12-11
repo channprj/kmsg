@@ -195,11 +195,11 @@ struct ReadCommand: ParsableCommand {
         print("Recent messages (\(snapshot.count)):\n")
         for (index, message) in snapshot.messages.enumerated() {
             if debug {
-                print("[\(index + 1)] author=\(message.author ?? "(me)") time=\(message.timeRaw ?? "unknown") body=\(message.body)")
+                print("[\(index + 1)] author=\(message.displayAuthor) time=\(message.timeRaw ?? "unknown") body=\(message.body)")
                 continue
             }
 
-            print("[\(index + 1)] author: \(message.author ?? "(me)")")
+            print("[\(index + 1)] author: \(message.displayAuthor)")
             print("    time: \(message.timeRaw ?? "unknown")")
             print("    body: \(message.body)")
             print("")

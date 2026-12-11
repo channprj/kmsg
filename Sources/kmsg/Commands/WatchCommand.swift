@@ -353,7 +353,7 @@ struct WatchCommand: ParsableCommand {
             return
         }
 
-        writeStdout("author: \(message.author ?? "(me)")\n")
+        writeStdout("author: \(message.displayAuthor)\n")
         writeStdout("time: \(message.timeRaw ?? "unknown")\n")
         writeStdout("body: \(message.body)\n\n")
     }
@@ -472,6 +472,8 @@ struct WatchPollingState {
     }
 
     private func messagesEquivalent(_ lhs: TranscriptMessage, _ rhs: TranscriptMessage) -> Bool {
+        if lhs.direction != .unknown && rhs.direction != .unknown && lhs.direction != rhs.direction { return false }
+        if lhs.body.isEmpty && (lhs.imageCount != rhs.imageCount || lhs.attachmentCount != rhs.attachmentCount) { return false }
         guard lhs.isSystem == rhs.isSystem else { return false }
         guard normalizeForDiff(lhs.body) == normalizeForDiff(rhs.body) else { return false }
 
