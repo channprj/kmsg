@@ -31,5 +31,6 @@ let package = Package(
                 .plugin(name: "VersionGenPlugin"),
             ]
         ),
+        .testTarget(name: "kmsgTests", dependencies: ["kmsg"], path: "tests/kmsgTests"),
     ]
 )
