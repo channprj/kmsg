@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 
+HEAD_WEEK_PATCH_TAG_RE = re.compile(r"^v([1-9]\d*)\.(\d{2}(?:0[1-9]|[1-4]\d|5[0-3]))\.(0|[1-9]\d*)$")
 MAJOR_DATE_PATCH_TAG_RE = re.compile(r"^v(\d+)\.(\d{2})(\d{2})(\d{2})\.(\d+)$")
 LEGACY_SEMVER_TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 README_START = "<!-- kmsg-versioned:start -->"
@@ -29,6 +30,11 @@ def parse_args() -> argparse.Namespace:
 
 
 def parse_release_tag(tag: str) -> tuple[int, ...] | None:
+    # The first element ranks the formats: a newer format is a newer release.
+    head_week_patch_match = HEAD_WEEK_PATCH_TAG_RE.match(tag)
+    if head_week_patch_match is not None:
+        return (3, *(int(part) for part in head_week_patch_match.groups()))
+
     major_date_patch_match = MAJOR_DATE_PATCH_TAG_RE.match(tag)
     if major_date_patch_match is not None:
         major, year_suffix, month, day, patch_count = (int(part) for part in major_date_patch_match.groups())
@@ -224,7 +230,7 @@ def main() -> int:
     args = parse_args()
 
     if parse_release_tag(args.current_tag) is None:
-        raise ValueError(f"current tag must match vMAJOR.YYMMDD.PATCH_COUNT: {args.current_tag}")
+        raise ValueError(f"current tag must match vHEAD.YEARWEEK.PATCH or a published format: {args.current_tag}")
     if args.keep_versions < 1:
         raise ValueError("keep-versions must be at least 1")
 

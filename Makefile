@@ -1,19 +1,18 @@
 # kmsg convenience targets.
-# Building still uses `swift build` directly (see CLAUDE.md); these wrap the
-# Headatever version bump script (head.yymmdd.patch). See VERSIONING.md.
-
-BUMP := scripts/headatever.sh
+# Building still uses `swift build` directly (see CLAUDE.md); these issue
+# versions ({head}.{yearweek}.{patch}). See VERSIONING.md.
 
 .PHONY: version release release-major release-push
 
 version: ## Print the current version
-	@$(BUMP) show
+	@sh scripts/headver2.sh current
 
-release: ## Patch release: bump VERSION, commit, tag v<version>
-	@$(BUMP) patch
+release: ## Release: bump VERSION, commit, tag v<version>
+	@sh scripts/release.sh
 
-release-major: ## Head release: head+1, date=today, patch=0
-	@$(BUMP) major
+release-major: ## Head release: head+1, then release
+	@sh scripts/release.sh major
 
-release-push: ## Patch release, then push commit + tag (triggers release workflow)
-	@$(BUMP) patch --push
+release-push: ## Release, then push commit + tag (triggers release workflow)
+	@sh scripts/release.sh
+	@git push --follow-tags

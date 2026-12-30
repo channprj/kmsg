@@ -1098,22 +1098,22 @@
       "translations": {
         "ko": {
           "title": "kmsg 버전 관리와 릴리스 자동화",
-          "description": "날짜 기반 버전 형식, 기준 파일, 릴리스 명령, 호환성 규칙을 설명합니다.",
+          "description": "주 단위 버전 형식, 기준 파일, 릴리스 명령, 호환성 규칙을 설명합니다.",
           "eyebrow": "문서 · 버전 관리"
         },
         "en": {
           "title": "kmsg Versioning and release automation",
-          "description": "Understand the date-based kmsg version format, source of truth, release commands, and compatibility rules.",
+          "description": "Understand the week-based kmsg version format, source of truth, release commands, and compatibility rules.",
           "eyebrow": "Documentation · Versioning"
         },
         "jp": {
           "title": "kmsgのバージョン管理とリリース自動化",
-          "description": "日付ベースの形式、正式な値、リリースコマンド、互換性を説明します。",
+          "description": "週ベースの形式、正式な値、リリースコマンド、互換性を説明します。",
           "eyebrow": "ドキュメント · バージョン管理"
         },
         "cn": {
           "title": "kmsg版本管理与发布自动化",
-          "description": "介绍日期版本格式、唯一来源、发布命令和兼容性规则。",
+          "description": "介绍按周编号的版本格式、唯一来源、发布命令和兼容性规则。",
           "eyebrow": "文档 · 版本管理"
         }
       }
@@ -2192,7 +2192,7 @@
     },
     {
       "title": "kmsg 버전 관리와 릴리스 자동화",
-      "description": "날짜 기반 버전 형식, 기준 파일, 릴리스 명령, 호환성 규칙을 설명합니다.",
+      "description": "주 단위 버전 형식, 기준 파일, 릴리스 명령, 호환성 규칙을 설명합니다.",
       "eyebrow": "문서 · 버전 관리",
       "pageKey": "versioning",
       "source": "site/content/ko/versioning.md",
@@ -2240,7 +2240,7 @@
     },
     {
       "title": "kmsg Versioning and release automation",
-      "description": "Understand the date-based kmsg version format, source of truth, release commands, and compatibility rules.",
+      "description": "Understand the week-based kmsg version format, source of truth, release commands, and compatibility rules.",
       "eyebrow": "Documentation · Versioning",
       "pageKey": "versioning",
       "source": "VERSIONING.md",
@@ -2288,7 +2288,7 @@
     },
     {
       "title": "kmsgのバージョン管理とリリース自動化",
-      "description": "日付ベースの形式、正式な値、リリースコマンド、互換性を説明します。",
+      "description": "週ベースの形式、正式な値、リリースコマンド、互換性を説明します。",
       "eyebrow": "ドキュメント · バージョン管理",
       "pageKey": "versioning",
       "source": "site/content/jp/versioning.md",
@@ -2336,7 +2336,7 @@
     },
     {
       "title": "kmsg版本管理与发布自动化",
-      "description": "介绍日期版本格式、唯一来源、发布命令和兼容性规则。",
+      "description": "介绍按周编号的版本格式、唯一来源、发布命令和兼容性规则。",
       "eyebrow": "文档 · 版本管理",
       "pageKey": "versioning",
       "source": "site/content/cn/versioning.md",

@@ -29,7 +29,7 @@ class SyncHomebrewTapTests(unittest.TestCase):
                     "--tap-dir", str(tap_dir),
                     "--asset-path", str(asset_path),
                     "--repository", "channprj/kmsg",
-                    "--current-tag", "v1.260921.0",
+                    "--current-tag", "v2.2653.0",
                     "--release-metadata-file", str(metadata_path),
                 ],
                 capture_output=True,
@@ -164,7 +164,49 @@ class SyncHomebrewTapTests(unittest.TestCase):
             self.assertIn("brew install channprj/tap/kmsg@1.260425.0", readme_text)
             self.assertIn("Recent 10 releases are kept", readme_text)
 
-    def test_rejects_invalid_major_date_patch_current_tag(self) -> None:
+    def test_head_week_patch_release_is_newest_and_older_releases_stay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            tap_dir = tmp / "homebrew-tap"
+            asset_path = tmp / "kmsg-macos-universal"
+            asset_path.write_bytes(b"kmsg-binary")
+            metadata_path = tmp / "release-metadata.json"
+            metadata_path.write_text(
+                json.dumps(
+                    {
+                        f"v{version}": {
+                            "url": f"https://github.com/channprj/kmsg/releases/download/v{version}/kmsg-macos-universal",
+                            "sha256": hashlib.sha256(b"kmsg-binary").hexdigest(),
+                            "version": version,
+                        }
+                        for version in ("0.4.0", "1.261128.2", "2.2653.0")
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            # Rebuilding an older release must not move the latest formula back.
+            for current_tag in ("v2.2653.0", "v1.261128.2"):
+                result = subprocess.run(
+                    [
+                        "python3", str(SCRIPT_PATH),
+                        "--tap-dir", str(tap_dir),
+                        "--asset-path", str(asset_path),
+                        "--repository", "channprj/kmsg",
+                        "--current-tag", current_tag,
+                        "--release-metadata-file", str(metadata_path),
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                latest = (tap_dir / "Formula" / "kmsg.rb").read_text(encoding="utf-8")
+                self.assertIn("/download/v2.2653.0/", latest)
+                for version in ("0.4.0", "1.261128.2", "2.2653.0"):
+                    self.assertTrue((tap_dir / "Formula" / f"kmsg@{version}.rb").exists(), version)
+
+    def test_rejects_invalid_date_current_tag(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             tap_dir = tmp / "homebrew-tap"
@@ -194,7 +236,7 @@ class SyncHomebrewTapTests(unittest.TestCase):
             )
 
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("current tag must match vMAJOR.YYMMDD.PATCH_COUNT", result.stderr)
+            self.assertIn("current tag must match vHEAD.YEARWEEK.PATCH", result.stderr)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ case "$1" in
     ;;
   list)
     if [ -n "$FAKE_KMSG_INSTALLED" ]; then
-      echo "kmsg 1.260101.0"
+      echo "kmsg 2.2653.0"
       exit 0
     fi
     exit 1

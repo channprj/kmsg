@@ -186,7 +186,8 @@ stale entry falls back to discovery and is replaced or removed.
 │   ├── kmsg-mcp.py
 │   └── sync_homebrew_tap.py
 ├── scripts/
-│   └── headatever.sh
+│   ├── headver2.sh
+│   └── release.sh
 ├── .github/workflows/
 │   ├── ci.yml
 │   └── release.yml
@@ -249,7 +250,7 @@ mixing diagnostic logs into payloads.
 
 The root `VERSION` file is authoritative. A SwiftPM build-tool plugin validates
 it and generates `BuildVersion` during compilation. Release tags use
-`vMAJOR.YYMMDD.PATCH_COUNT`; the release workflow verifies that the universal
+`v{head}.{yearweek}.{patch}`; the release workflow verifies that the universal
 binary reports the same version before publishing it.
 
 ### Preserved project rationale

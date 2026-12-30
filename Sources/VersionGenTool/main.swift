@@ -22,7 +22,7 @@ struct VersionGenTool {
         }
 
         guard isValidReleaseVersion(version) else {
-            throw ToolError.invalidVersion("VERSION must match MAJOR.YYMMDD.PATCH_COUNT (e.g. 1.260424.0)")
+            throw ToolError.invalidVersion("VERSION must match HEAD.YEARWEEK.PATCH (e.g. 2.2653.0)")
         }
 
         let generated = """
@@ -42,42 +42,9 @@ struct VersionGenTool {
     }
 
     private static func isValidReleaseVersion(_ version: String) -> Bool {
-        let parts = version.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 3 else { return false }
-
-        let majorPart = String(parts[0])
-        let datePart = String(parts[1])
-        let patchCountPart = String(parts[2])
-
-        guard !majorPart.isEmpty,
-              datePart.count == 6,
-              !patchCountPart.isEmpty,
-              CharacterSet.decimalDigits.isSuperset(of: CharacterSet(charactersIn: majorPart)),
-              CharacterSet.decimalDigits.isSuperset(of: CharacterSet(charactersIn: datePart)),
-              CharacterSet.decimalDigits.isSuperset(of: CharacterSet(charactersIn: patchCountPart)),
-              let major = Int(majorPart),
-              let yearSuffix = Int(datePart.prefix(2)),
-              let month = Int(datePart.dropFirst(2).prefix(2)),
-              let day = Int(datePart.suffix(2)),
-              let patchCount = Int(patchCountPart),
-              major >= 1,
-              patchCount >= 0
-        else {
-            return false
-        }
-
-        var components = DateComponents()
-        components.calendar = Calendar(identifier: .gregorian)
-        components.year = 2000 + yearSuffix
-        components.month = month
-        components.day = day
-
-        guard let date = components.date else {
-            return false
-        }
-
-        let resolved = components.calendar?.dateComponents([.year, .month, .day], from: date)
-        return resolved?.year == 2000 + yearSuffix && resolved?.month == month && resolved?.day == day
+        // {head}.{yearweek}.{patch}: head >= 1, yearweek is two year digits and a week of 01 to 53.
+        let pattern = #"^[1-9][0-9]*\.[0-9]{2}(0[1-9]|[1-4][0-9]|5[0-3])\.(0|[1-9][0-9]*)$"#
+        return version.range(of: pattern, options: .regularExpression) != nil
     }
 
     private static func escapeForSwiftLiteral(_ value: String) -> String {

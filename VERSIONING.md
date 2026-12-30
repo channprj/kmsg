@@ -1,19 +1,20 @@
 # VERSIONING
 
-`kmsg` uses a major-plus-date release version.
+`kmsg` uses a head-plus-week release version (HeadVer2).
 
 ## Source of truth
 
 - The canonical version lives in the repo-root `VERSION` file.
 - `VERSION` stores the version **without** the leading `v`.
 - Git release tags use `v{VERSION}`.
+- `.headver2` holds the head, the time zone, and the last issued version.
 
 Example:
 
 ```text
-VERSION      -> 1.260424.0
-Git tag      -> v1.260424.0
-CLI version  -> 1.260424.0
+VERSION      -> 2.2653.0
+Git tag      -> v2.2653.0
+CLI version  -> 2.2653.0
 ```
 
 ## Format
@@ -21,75 +22,72 @@ CLI version  -> 1.260424.0
 Version format:
 
 ```text
-MAJOR.YYMMDD.PATCH_COUNT
+{head}.{yearweek}.{patch}
 ```
 
 Tag format:
 
 ```text
-vMAJOR.YYMMDD.PATCH_COUNT
+v{head}.{yearweek}.{patch}
 ```
 
 Field rules:
 
-- `MAJOR`: major release line, incremented manually when you want to signal a breaking or milestone release
-- `YYMMDD`: 2-digit year suffix + 2-digit month + 2-digit day
-- `PATCH_COUNT`: zero-based daily release counter; starts at `0` for the first release of a given `YYMMDD` and increments by `1` for each additional release that day
+- `head`: whole number, at least `1`. A person raises it to signal a breaking or milestone release. It never goes down.
+- `yearweek`: four digits, the last two of the ISO 8601 week-numbering year followed by the two-digit ISO week (`01` to `53`). It changes on Monday at 00:00 in the `Asia/Seoul` time zone, not on 1 January: Friday 2027-01-01 is still `2653`, and Monday 2027-01-04 is `2701`.
+- `patch`: `0` for the first version issued in a `yearweek`, then `1` more for each later version in the same `yearweek`. Only a new `yearweek` restarts it; raising `head` does not.
+
+Versions compare by `head`, then `yearweek`, then `patch`, as integers.
 
 Examples:
 
-- `1.260424.0`
-- `1.260424.9`
-- `2.261231.0`
+- `2.2653.0`
+- `2.2653.9`
+- `3.2701.1`
 
 Invalid examples:
 
-- `1.26042.0`
-- `1.261399.0`
-- `0.260424.0`
-- `v1.260424.0` in `VERSION` file
+- `2.265.0`
+- `2.2654.0`
+- `2.2653.01`
+- `0.2653.0`
+- `v2.2653.0` in `VERSION` file
 
 ## Operational rules
 
-- Update `VERSION` before creating a release tag.
-- Keep `PATCH_COUNT` at `0` for the first release on a new `YYMMDD`.
-- For additional releases on the same day, increment `PATCH_COUNT` by `1`.
-- Reset `PATCH_COUNT` back to `0` when `YYMMDD` changes.
-- Manual release tags and workflow inputs must match `vMAJOR.YYMMDD.PATCH_COUNT`.
-- `YY` is interpreted as the year suffix in the 2000s for validation, so `260424` means `2026-04-24`.
+- Issue a version before creating a release tag.
+- A version is issued once. Skipping a number is fine; repeating one is not.
+- New release tags must match `v{head}.{yearweek}.{patch}`.
 
 ## Bumping the version
 
-Do **not** hand-edit `VERSION`. Bump it with the `make` targets below — they
-wrap `scripts/headatever.sh`, which validates the next version, writes
-`VERSION`, commits it as `chore(release): v<version>`, and creates the
+Do **not** hand-edit `VERSION`. Use the `make` targets below. They issue the
+next version with `sh scripts/headver2.sh bump`, write it to `VERSION`, commit
+`VERSION` and `.headver2` as `chore(release): v<version>`, and create the
 annotated `v<version>` tag.
 
 ```bash
-make version          # print the current version (read-only)
-make release          # patch release: same day -> patch+1, new day -> date=today, patch=0
-make release-major    # head release: head+1, date=today, patch=0
-make release-push     # patch release, then `git push --follow-tags` (triggers the release workflow)
+make version          # print the last issued version (read-only)
+make release          # release: same week -> patch+1, new week -> patch=0
+make release-major    # head release: raise head by one, then release
+make release-push     # release, then `git push --follow-tags` (triggers the release workflow)
 ```
 
-For the less common operations the `make` targets don't cover, call the script
-directly:
+`head` is stored in `.headver2`; `make release-major` raises it. To preview the
+next version without writing anything:
 
 ```bash
-scripts/headatever.sh patch --dry-run   # preview without writing
-scripts/headatever.sh patch --push      # bump, then push commit + tag
-scripts/headatever.sh date              # force a fresh release day (errors if already today)
-scripts/headatever.sh set 2.260101.0    # set an explicit version
+sh scripts/headver2.sh next
 ```
 
-The script refuses to recreate an existing tag or move the date backwards, so a
-bump always produces a unique, spec-valid version. Pushing the `v<version>` tag
-triggers `release.yml` (universal binary build + GitHub release + Homebrew tap
-sync). The script is vendored from the
-[Headatever](https://github.com/channprj/headatever) spec.
+The script refuses to issue a version in an earlier week than the last one, and
+the release targets refuse to recreate an existing tag. Pushing the `v<version>`
+tag triggers `release.yml` (universal binary build + GitHub release + Homebrew
+tap sync).
 
 ## Compatibility notes
 
-- Build-time version generation validates the `MAJOR.YYMMDD.PATCH_COUNT` format directly from `VERSION`.
+- Build-time version generation validates the `{head}.{yearweek}.{patch}` format directly from `VERSION`.
 - Release automation resolves the Git tag from `VERSION` as `v{VERSION}`.
-- Homebrew tap sync supports the current format and still reads legacy semver tags during migration, so older exact-version formulas are not dropped immediately after the format switch.
+- Published releases also carry tags with a six-digit date in the middle (such as `v1.261128.2`) and semver tags (such as `v0.4.0`). Homebrew tap sync reads them and ranks every `v{head}.{yearweek}.{patch}` release above them.
+- A manual run of the release workflow also accepts a six-digit-date tag, to rebuild that release from its own commit.

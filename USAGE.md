@@ -654,7 +654,7 @@ Useful manual checks:
 .build/debug/kmsg read "Chat" --limit 50
 ```
 
-The root `VERSION` file is managed through Headatever-backed make targets:
+The root `VERSION` file is managed through these make targets:
 
 ```bash
 make version
@@ -663,8 +663,10 @@ make release-major
 make release-push
 ```
 
-Do not hand-edit `VERSION`. See [VERSIONING.md](VERSIONING.md) for the
-`MAJOR.YYMMDD.PATCH_COUNT` rules.
+`make release` issues the version with `sh scripts/headver2.sh bump`;
+`make release-major` first raises `head` in `.headver2`. Do not hand-edit
+`VERSION`. See [VERSIONING.md](VERSIONING.md) for the
+`{head}.{yearweek}.{patch}` rules.
 
 Pushing a matching `v*` tag triggers the release workflow, which:
 

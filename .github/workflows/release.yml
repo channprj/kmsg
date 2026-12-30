@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.260424.0). Optional."
+        description: "Release tag (e.g. v2.2653.0). Optional."
         required: false
         type: string
 
@@ -71,33 +71,37 @@ jobs:
             exit 1
           fi
 
-          export TAG
+          export TAG SOURCE
           python3 <<'PY'
           import datetime as dt
           import os
           import re
-          import sys
 
           tag = os.environ["TAG"]
-          match = re.fullmatch(r"v(\d+)\.(\d{2})(\d{2})(\d{2})\.(\d+)", tag)
-          if match is None:
-              print(f"Invalid tag '{tag}'. Expected format: vMAJOR.YYMMDD.PATCH_COUNT")
-              raise SystemExit(1)
 
-          major, year_suffix, month, day, patch_count = (int(part) for part in match.groups())
-          if major < 1:
-              print(f"Invalid tag '{tag}'. MAJOR must be >= 1")
-              raise SystemExit(1)
 
-          if patch_count < 0:
-              print(f"Invalid tag '{tag}'. PATCH_COUNT must be >= 0")
-              raise SystemExit(1)
+          def is_published_date_tag(tag):
+              match = re.fullmatch(r"v(\d+)\.(\d{2})(\d{2})(\d{2})\.(\d+)", tag)
+              if match is None:
+                  return False
+              major, year_suffix, month, day, _ = (int(part) for part in match.groups())
+              try:
+                  dt.date(2000 + year_suffix, month, day)
+              except ValueError:
+                  return False
+              return major >= 1
 
-          try:
-              dt.date(2000 + year_suffix, month, day)
-          except ValueError:
-              print(f"Invalid tag '{tag}'. YYMMDD must resolve to a real calendar date")
-              raise SystemExit(1)
+
+          if re.fullmatch(r"v[1-9]\d*\.\d{2}(0[1-9]|[1-4]\d|5[0-3])\.(0|[1-9]\d*)", tag):
+              raise SystemExit(0)
+
+          # A dispatched tag may name a published release with a six-digit date,
+          # which is rebuilt from its own commit.
+          if os.environ["SOURCE"] == "dispatch_input" and is_published_date_tag(tag):
+              raise SystemExit(0)
+
+          print(f"Invalid tag '{tag}'. Expected format: vHEAD.YEARWEEK.PATCH")
+          raise SystemExit(1)
           PY
 
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -240,10 +244,16 @@ jobs:
           KEEP_VERSIONS = 10
           asset_name = os.environ["RELEASE_ASSET_NAME"]
           repository = os.environ["GITHUB_REPOSITORY"]
+          head_week_patch_pattern = re.compile(r"^v([1-9]\d*)\.(\d{2}(?:0[1-9]|[1-4]\d|5[0-3]))\.(0|[1-9]\d*)$")
           major_date_patch_pattern = re.compile(r"^v(\d+)\.(\d{2})(\d{2})(\d{2})\.(\d+)$")
           legacy_pattern = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
           def parse_release_tag(tag: str):
+              # The first element ranks the formats: a newer format is a newer release.
+              head_week_patch_match = head_week_patch_pattern.fullmatch(tag)
+              if head_week_patch_match is not None:
+                  return (3, *(int(part) for part in head_week_patch_match.groups()))
+
               major_date_patch_match = major_date_patch_pattern.fullmatch(tag)
               if major_date_patch_match is not None:
                   major, year_suffix, month, day, patch_count = (int(part) for part in major_date_patch_match.groups())
@@ -335,7 +345,11 @@ jobs:
           TAP_DIR="$GITHUB_WORKSPACE/tap-repo"
           TAG="${{ steps.meta.outputs.tag }}"
 
-          python3 tools/sync_homebrew_tap.py \
+          # The workspace may hold an older tag's commit, whose sync script cannot
+          # order newer tags. Run the one from the workflow's own commit.
+          git show "$GITHUB_SHA:tools/sync_homebrew_tap.py" > "$RUNNER_TEMP/sync_homebrew_tap.py"
+
+          python3 "$RUNNER_TEMP/sync_homebrew_tap.py" \
             --tap-dir "$TAP_DIR" \
             --asset-path "$GITHUB_WORKSPACE/$RELEASE_ASSET_NAME" \
             --repository "$GITHUB_REPOSITORY" \
