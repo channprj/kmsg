@@ -239,7 +239,7 @@ kmsg read --help
 MCP clients use the JSON argument `background_safe: true` instead of the CLI
 spelling `--background-safe`.
 
-Messages whose author cannot be resolved are represented as `"(me)"`.
+Each message includes a `direction` of `incoming`, `outgoing`, or `unknown`. An unlabeled outgoing message uses `"(me)"` as its author. Other unresolved authors use `"(unknown)"`. Image-only and attachment-only messages have an empty `body`.
 
 ### `watch`
 

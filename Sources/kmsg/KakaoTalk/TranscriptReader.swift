@@ -2,6 +2,7 @@ import ApplicationServices.HIServices
 import Foundation
 
 struct TranscriptMessage: Encodable, Equatable, Sendable {
+    let direction: MessageDirection
     let author: String?
     let timeRaw: String?
     let body: String
@@ -23,6 +24,7 @@ struct TranscriptMessage: Encodable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case direction
         case author
         case timeRaw = "time_raw"
         case body
@@ -36,6 +38,7 @@ struct TranscriptMessage: Encodable, Equatable, Sendable {
 
     init(
         author: String?,
+        direction: MessageDirection = .unknown,
         timeRaw: String?,
         body: String,
         imageCount: Int = 0,
@@ -45,6 +48,7 @@ struct TranscriptMessage: Encodable, Equatable, Sendable {
         logicalTimestamp: Date?,
         date: String? = nil
     ) {
+        self.direction = direction
         self.author = author
         self.timeRaw = timeRaw
         self.body = body
@@ -56,9 +60,14 @@ struct TranscriptMessage: Encodable, Equatable, Sendable {
         self.date = date
     }
 
+    var displayAuthor: String {
+        author ?? (direction == .outgoing ? "(me)" : "(unknown)")
+    }
+
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(author ?? "(me)", forKey: .author)
+        try container.encode(direction, forKey: .direction)
+        try container.encode(displayAuthor, forKey: .author)
         try container.encodeIfPresent(timeRaw, forKey: .timeRaw)
         try container.encode(body, forKey: .body)
         try container.encodeIfPresent(date, forKey: .date)
@@ -251,12 +260,34 @@ struct KakaoTalkTranscriptReader {
             analyzeRow($0, transcriptRoot: transcriptRoot, referenceDate: referenceDate, frameCache: frameCache)
         }
 
+        var messages = Self.messages(from: analyses, limit: limit, includeSystemMessages: includeSystemMessages,
+                                     referenceDate: referenceDate, runner: runner)
+        runner.log("read: row parser messages=\(messages.count)")
+
+        if messages.isEmpty || messages.count < max(3, min(limit / 2, 8)) {
+            let fallback = extractFallbackMessages(from: transcriptRoot, limit: limit, referenceDate: referenceDate)
+            runner.log("read: fallback messages=\(fallback.count)")
+            // Fallback geometry can be less precise than the row analysis.
+            let parsedKeys = Set(messages.map(contentFingerprint))
+            messages.append(contentsOf: fallback.filter { !parsedKeys.contains(contentFingerprint($0)) })
+        }
+
+        return Array(deduplicateMessagesPreservingOrder(messages).suffix(limit))
+    }
+
+    static func messages(
+        from analyses: [RowAnalysis],
+        limit: Int,
+        includeSystemMessages: Bool,
+        referenceDate: Date,
+        runner: AXActionRunner
+    ) -> [TranscriptMessage] {
         var messages: [TranscriptMessage] = []
         messages.reserveCapacity(min(analyses.count, limit * 2))
         var selectedLogs = 0
         var skippedLogs = 0
         var lastKnownTime: String?
-        var lastTimeBySide: [MessageSide: String] = [:]
+        var lastTimeBySide: [MessageDirection: String] = [:]
         var leftAnchorAuthor: String?
         var leftAnchorTimeRaw: String?
         var currentDateAnchor: Date?
@@ -266,12 +297,12 @@ struct KakaoTalkTranscriptReader {
 
         for (offset, analysis) in analyses.enumerated() {
             let side = analysis.side
-            if side != .left || analysis.isSystemLikeRow {
+            if side != .incoming || analysis.isSystemLikeRow {
                 leftAnchorAuthor = nil
                 leftAnchorTimeRaw = nil
             }
 
-            if side == .left,
+            if side == .incoming,
                let explicitAuthor = analysis.explicitAuthor,
                !analysis.isSystemLikeRow
             {
@@ -279,7 +310,7 @@ struct KakaoTalkTranscriptReader {
                 leftAnchorTimeRaw = analysis.timeRaw
             }
 
-            guard let bodyCandidate = analysis.bodyCandidate else {
+            guard let body = analysis.body else {
                 if skippedLogs < 10 {
                     if analysis.isSystemLikeRow {
                         runner.log("read: row[\(offset + 1)] skipped (system row)")
@@ -291,7 +322,7 @@ struct KakaoTalkTranscriptReader {
                 continue
             }
 
-            if let parsedDate = parseSystemDate(from: bodyCandidate.body, relativeTo: referenceDate) {
+            if let parsedDate = Self.parseSystemDate(from: body, relativeTo: referenceDate) {
                 currentDateAnchor = parsedDate
             }
 
@@ -312,7 +343,7 @@ struct KakaoTalkTranscriptReader {
                 let message = TranscriptMessage(
                     author: nil,
                     timeRaw: analysis.timeRaw,
-                    body: bodyCandidate.body,
+                    body: body,
                     imageCount: analysis.imageCount,
                     linkCount: analysis.linkCount,
                     attachmentCount: analysis.attachmentCount,
@@ -346,13 +377,14 @@ struct KakaoTalkTranscriptReader {
 
             let message = TranscriptMessage(
                 author: author,
+                direction: side,
                 timeRaw: resolvedTime,
-                body: bodyCandidate.body,
+                body: body,
                 imageCount: analysis.imageCount,
                 linkCount: analysis.linkCount,
                 attachmentCount: analysis.attachmentCount,
                 isSystem: false,
-                logicalTimestamp: logicalTimestamp(
+                logicalTimestamp: Self.logicalTimestamp(
                     for: resolvedTime,
                     dateAnchor: currentDateAnchor,
                     referenceDate: referenceDate
@@ -362,21 +394,13 @@ struct KakaoTalkTranscriptReader {
             messages.append(message)
             if selectedLogs < 10 {
                 runner.log(
-                    "read: row[\(offset + 1)] side=\(side.rawValue) author='\(author ?? "(me)")' source=\(resolvedAuthor.source) time='\(resolvedTime ?? "unknown")' body='\(bodyCandidate.body.prefix(60))'"
+                    "read: row[\(offset + 1)] side=\(side.rawValue) author='\(message.displayAuthor)' source=\(resolvedAuthor.source) time='\(resolvedTime ?? "unknown")' body='\(body.prefix(60))'"
                 )
                 selectedLogs += 1
             }
         }
 
-        runner.log("read: row parser messages=\(messages.count)")
-
-        if messages.isEmpty || messages.count < max(3, min(limit / 2, 8)) {
-            let fallback = extractFallbackMessages(from: transcriptRoot, limit: limit, referenceDate: referenceDate)
-            runner.log("read: fallback messages=\(fallback.count)")
-            messages.append(contentsOf: fallback)
-        }
-
-        return Array(deduplicateMessagesPreservingOrder(messages).suffix(limit))
+        return messages
     }
 
     private func directRowChildren(from element: UIElement) -> [UIElement] {
@@ -517,17 +541,16 @@ struct KakaoTalkTranscriptReader {
             transcriptRoot: transcriptRoot
         )
         let imageCount = messageImageFrames.count
-        let attachmentMetadataCount = uniqueMetadataTokens.filter(isLikelyAttachmentMetadataToken).count
-        let attachmentActionCount = uniqueButtonTitles.filter(isLikelyAttachmentButtonTitle).count
+        let attachmentMetadataCount = uniqueMetadataTokens.filter(Self.isLikelyAttachmentMetadataToken).count
+        let attachmentActionCount = uniqueButtonTitles.filter(Self.isLikelyAttachmentButtonTitle).count
         // Attachments are non-image files; images are reported separately via imageCount.
         let attachmentCount = attachmentMetadataCount + attachmentActionCount
-        let side = inferMessageSide(
-            bodyFrame: bestBody?.frame,
-            imageFrames: imageFrames,
-            rowFrame: cachedRowFrame,
-            transcriptRoot: transcriptRoot
+        let side = Self.inferMessageDirection(
+            bodyFrame: bestBody?.frame ?? messageImageFrames.first,
+            imageFrames: bestBody == nil ? [] : imageFrames,
+            transcriptFrame: transcriptRoot.frame
         )
-        let systemLikeRow = isLikelySystemRow(
+        let systemLikeRow = Self.isLikelySystemRow(
             metadataTokens: uniqueMetadataTokens,
             buttonTitles: uniqueButtonTitles,
             bodyCandidate: bestBody,
@@ -538,7 +561,6 @@ struct KakaoTalkTranscriptReader {
             explicitAuthor: metadata.author,
             timeRaw: metadata.timeRaw,
             side: side,
-            rowFrame: cachedRowFrame,
             imageCount: imageCount,
             linkCount: max(linkElementCount, urlTokenCount),
             attachmentCount: attachmentCount,
@@ -569,11 +591,12 @@ struct KakaoTalkTranscriptReader {
             messages.append(
                 TranscriptMessage(
                     author: metadata.author,
+                    direction: Self.inferMessageDirection(bodyFrame: textArea.frame, imageFrames: [], transcriptFrame: transcriptRoot.frame),
                     timeRaw: metadata.timeRaw,
                     body: resolved,
                     linkCount: countURLTokens(in: resolved),
                     isSystem: false,
-                    logicalTimestamp: logicalTimestamp(
+                    logicalTimestamp: Self.logicalTimestamp(
                         for: metadata.timeRaw,
                         dateAnchor: nil,
                         referenceDate: referenceDate
@@ -592,6 +615,7 @@ struct KakaoTalkTranscriptReader {
                     messages.append(
                         TranscriptMessage(
                             author: nil,
+                            direction: Self.inferMessageDirection(bodyFrame: link.frame, imageFrames: [], transcriptFrame: transcriptRoot.frame),
                             timeRaw: nil,
                             body: title,
                             linkCount: max(1, countURLTokens(in: title)),
@@ -637,7 +661,7 @@ struct KakaoTalkTranscriptReader {
 
             if isLikelyCountToken(token)
                 || isLikelySystemMetadataToken(token)
-                || isLikelyAttachmentMetadataToken(token)
+                || Self.isLikelyAttachmentMetadataToken(token)
             {
                 continue
             }
@@ -707,7 +731,7 @@ struct KakaoTalkTranscriptReader {
         return false
     }
 
-    private func isLikelyAttachmentMetadataToken(_ token: String) -> Bool {
+    private static func isLikelyAttachmentMetadataToken(_ token: String) -> Bool {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
 
@@ -731,7 +755,7 @@ struct KakaoTalkTranscriptReader {
         return false
     }
 
-    private func isLikelyAttachmentButtonTitle(_ title: String) -> Bool {
+    private static func isLikelyAttachmentButtonTitle(_ title: String) -> Bool {
         let lowered = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !lowered.isEmpty else { return false }
         if lowered == "save" || lowered == "save as" {
@@ -750,7 +774,7 @@ struct KakaoTalkTranscriptReader {
         transcriptRoot: UIElement
     ) -> [CGRect] {
         imageFrames.filter { frame in
-            isLikelyMessageImageFrame(
+            Self.isLikelyMessageImageFrame(
                 frame,
                 bodyFrame: bodyFrame,
                 rowFrame: rowFrame,
@@ -759,7 +783,7 @@ struct KakaoTalkTranscriptReader {
         }
     }
 
-    private func isLikelyMessageImageFrame(
+    static func isLikelyMessageImageFrame(
         _ frame: CGRect,
         bodyFrame: CGRect?,
         rowFrame: CGRect?,
@@ -769,8 +793,7 @@ struct KakaoTalkTranscriptReader {
             return false
         }
 
-        if let bodyFrame,
-           frame.maxX + 10 < bodyFrame.minX,
+        if bodyFrame.map({ frame.maxX + 10 < $0.minX }) ?? true,
            frame.width <= 72,
            frame.height <= 72
         {
@@ -788,59 +811,52 @@ struct KakaoTalkTranscriptReader {
         return true
     }
 
-    private func isLikelySystemRow(
+    static func isLikelySystemRow(
         metadataTokens: [String],
         buttonTitles: [String],
         bodyCandidate: MessageBodyCandidate?,
         referenceDate: Date
     ) -> Bool {
-        if let body = bodyCandidate?.body, parseSystemDate(from: body, relativeTo: referenceDate) != nil {
+        if let body = bodyCandidate?.body, Self.parseSystemDate(from: body, relativeTo: referenceDate) != nil {
             return true
         }
+        guard bodyCandidate != nil else { return false }
         let hasAttachmentMetadata = metadataTokens.contains(where: isLikelyAttachmentMetadataToken)
         let hasAttachmentActions = buttonTitles.contains(where: isLikelyAttachmentButtonTitle)
-        if hasAttachmentMetadata && hasAttachmentActions {
-            return true
-        }
-        if bodyCandidate == nil && (hasAttachmentMetadata || hasAttachmentActions) {
-            return true
-        }
-        return false
+        return hasAttachmentMetadata && hasAttachmentActions
     }
 
-    private func inferMessageSide(
+    static func inferMessageDirection(
         bodyFrame: CGRect?,
         imageFrames: [CGRect],
-        rowFrame: CGRect?,
-        transcriptRoot: UIElement
-    ) -> MessageSide {
+        transcriptFrame: CGRect?
+    ) -> MessageDirection {
         if let bodyF = bodyFrame {
             for imageFrame in imageFrames {
                 if imageFrame.midX + 10 < bodyF.minX {
-                    return .left
+                    return .incoming
                 }
                 if imageFrame.midX > bodyF.maxX + 10 {
-                    return .right
+                    return .outgoing
                 }
             }
         }
 
-        let referenceFrame = bodyFrame ?? rowFrame
-        guard let candidateFrame = referenceFrame, let transcriptFrame = transcriptRoot.frame else {
+        guard let candidateFrame = bodyFrame, let transcriptFrame else {
             return .unknown
         }
 
         let ratio = (candidateFrame.midX - transcriptFrame.minX) / max(transcriptFrame.width, 1)
         if ratio <= 0.56 {
-            return .left
+            return .incoming
         }
         if ratio >= 0.62 {
-            return .right
+            return .outgoing
         }
         return .unknown
     }
 
-    private func resolveAuthorInSegment(
+    private static func resolveAuthorInSegment(
         analysis: RowAnalysis,
         leftAnchorAuthor: String?,
         leftAnchorTimeRaw: String?
@@ -849,8 +865,8 @@ struct KakaoTalkTranscriptReader {
             return (explicitAuthor, "explicit")
         }
 
-        if analysis.side == .right || analysis.side == .unknown {
-            return (nil, "default-me")
+        if analysis.side == .outgoing || analysis.side == .unknown {
+            return (nil, "unresolved")
         }
 
         guard let anchorAuthor = leftAnchorAuthor else {
@@ -864,7 +880,7 @@ struct KakaoTalkTranscriptReader {
         return (anchorAuthor, "left-chain")
     }
 
-    private func isForwardTimeProgress(anchorTimeRaw: String?, candidateTimeRaw: String?) -> Bool {
+    private static func isForwardTimeProgress(anchorTimeRaw: String?, candidateTimeRaw: String?) -> Bool {
         guard
             let anchorMinutes = minuteOfDay(from: anchorTimeRaw),
             let candidateMinutes = minuteOfDay(from: candidateTimeRaw)
@@ -875,7 +891,7 @@ struct KakaoTalkTranscriptReader {
         return candidateMinutes >= anchorMinutes
     }
 
-    private func minuteOfDay(from timeRaw: String?) -> Int? {
+    private static func minuteOfDay(from timeRaw: String?) -> Int? {
         guard let timeRaw else { return nil }
         let trimmed = timeRaw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -921,7 +937,7 @@ struct KakaoTalkTranscriptReader {
         return nil
     }
 
-    private func logicalTimestamp(for timeRaw: String?, dateAnchor: Date?, referenceDate: Date) -> Date? {
+    private static func logicalTimestamp(for timeRaw: String?, dateAnchor: Date?, referenceDate: Date) -> Date? {
         guard let messageMinuteOfDay = minuteOfDay(from: timeRaw) else {
             return nil
         }
@@ -942,7 +958,7 @@ struct KakaoTalkTranscriptReader {
         return calendar.date(byAdding: .minute, value: messageMinuteOfDay, to: startOfDay)
     }
 
-    private func formattedTime(from date: Date) -> String {
+    private static func formattedTime(from date: Date) -> String {
         let components = Calendar.current.dateComponents([.hour, .minute], from: date)
         guard let hour = components.hour, let minute = components.minute else {
             return ""
@@ -950,7 +966,7 @@ struct KakaoTalkTranscriptReader {
         return String(format: "%02d:%02d", hour, minute)
     }
 
-    private func parseSystemDate(from text: String, relativeTo referenceDate: Date) -> Date? {
+    private static func parseSystemDate(from text: String, relativeTo referenceDate: Date) -> Date? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
@@ -1112,6 +1128,10 @@ struct KakaoTalkTranscriptReader {
         unique.reserveCapacity(messages.count)
 
         for message in messages {
+            if message.body.isEmpty {
+                unique.append(message)
+                continue
+            }
             let key = messageFingerprint(message)
             if seen.contains(key) { continue }
             seen.insert(key)
@@ -1189,6 +1209,10 @@ struct KakaoTalkTranscriptReader {
 }
 
 func messageFingerprint(_ message: TranscriptMessage) -> String {
+    "\(message.direction.rawValue)\u{1F}\(contentFingerprint(message))"
+}
+
+private func contentFingerprint(_ message: TranscriptMessage) -> String {
     "\(message.author ?? "")\u{1F}\(message.timeRaw ?? "")\u{1F}\(message.body)"
 }
 
@@ -1197,31 +1221,30 @@ private struct RowMetadata {
     let timeRaw: String?
 }
 
-private struct MessageBodyCandidate {
+struct MessageBodyCandidate {
     let body: String
     let frame: CGRect?
 }
 
-private struct RowAnalysis {
+struct RowAnalysis {
     let bodyCandidate: MessageBodyCandidate?
     let explicitAuthor: String?
     let timeRaw: String?
-    let side: MessageSide
-    let rowFrame: CGRect?
+    let side: MessageDirection
     let imageCount: Int
     let linkCount: Int
     let attachmentCount: Int
     let isSystemLikeRow: Bool
     let axHelpDate: String?
 
-    var referenceFrame: CGRect? {
-        bodyCandidate?.frame ?? rowFrame
+    var body: String? {
+        bodyCandidate?.body ?? (imageCount > 0 || attachmentCount > 0 ? "" : nil)
     }
 }
 
-private enum MessageSide: String, Hashable {
-    case left
-    case right
+enum MessageDirection: String, Encodable, Sendable {
+    case incoming
+    case outgoing
     case unknown
 }
 
